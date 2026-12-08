@@ -1,0 +1,10 @@
+# Block windows in local time.
+# Each window blocks from `start` up to, but not including, `end` on the listed days.
+# Days: mon, tue, wed, thu, fri, sat, sun.
+# A window whose end is earlier than its start runs past midnight into the next day.
+# windohblock-sync rereads this file every minute.
+
+[[window]]
+days = ["mon", "tue", "wed", "thu", "fri"]
+start = "09:00"
+end = "17:00"

@@ -1,0 +1,30 @@
+# Blocky forwards every query to the router and answers NXDOMAIN for blocked domains.
+# Docs: https://0xerr0r.github.io/blocky/v0.37.0/configuration/
+upstreams:
+  groups:
+    default:
+      - 192.168.1.1
+
+blocking:
+  denylists:
+    # Toggled by windohblock-sync according to schedule.toml.
+    focus:
+      - /app/config/focus.txt
+    # Always on: Firefox turns off its default DNS-over-HTTPS when this canary domain fails.
+    doh-canary:
+      - |
+        use-application-dns.net
+  clientGroupsBlock:
+    default:
+      - focus
+      - doh-canary
+  blockType: nxDomain
+  # Short TTL so clients stop caching the block soon after a window ends.
+  blockTTL: 1m
+
+ports:
+  dns: 53
+  http: 4000
+
+log:
+  level: info

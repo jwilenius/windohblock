@@ -1,0 +1,4 @@
+# Domains blocked during the windows in schedule.toml.
+# Write `*.example.com` to block example.com and all of its subdomains.
+# Restart Blocky after editing: docker compose restart blocky
+*.example.com

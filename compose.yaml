@@ -1,0 +1,29 @@
+services:
+  blocky:
+    image: spx01/blocky:v0.37.0
+    restart: unless-stopped
+    environment:
+      BLOCKY_CONFIG_FILE: /app/config/blocky.yml
+    volumes:
+      - ./config:/app/config:ro
+      - /etc/localtime:/etc/localtime:ro
+    ports:
+      # Bind the LAN address only, because systemd-resolved already holds port 53 on 127.0.0.53.
+      - "${LISTEN_IP:?set LISTEN_IP in .env}:53:53/udp"
+      - "${LISTEN_IP}:53:53/tcp"
+      - "127.0.0.1:4000:4000"
+
+  sync:
+    image: python:3.12.16-slim
+    restart: unless-stopped
+    depends_on:
+      - blocky
+    volumes:
+      - ./sync:/app:ro
+      - ./config:/config:ro
+      - /etc/localtime:/etc/localtime:ro
+    command:
+      - python
+      - /app/windohblock_sync.py
+      - --schedule=/config/schedule.toml
+      - --blocky-url=http://blocky:4000
