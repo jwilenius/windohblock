@@ -4,9 +4,10 @@ Points this Windows PC at a windohblock DNS server and turns off DNS-over-HTTPS 
 
 .DESCRIPTION
 The script first checks that the server answers DNS lookups, so a wrong address cannot leave the PC without working DNS.
-It then makes the server the only IPv4 DNS server of every physical network connection, sets browser policies that
+It then saves the current DNS and browser policy settings in the hidden file .windohblock-backup.json in your user
+folder, makes the server the only IPv4 DNS server of every physical network connection, sets browser policies that
 turn off DNS-over-HTTPS, and clears the DNS cache.
-With -Undo, it returns the connections to the DNS servers that DHCP hands out and removes the browser policies.
+uninstall-windows.ps1 restores the saved settings.
 
 .PARAMETER DnsServer
 The IPv4 address of the windohblock server, for example 192.168.1.156.
@@ -15,24 +16,15 @@ The IPv4 address of the windohblock server, for example 192.168.1.156.
 The network connections to change, as Get-NetAdapter names them.
 By default the script changes every physical network connection that has IPv4 turned on, connected or not.
 
-.PARAMETER Undo
-Restores the DNS servers from DHCP and removes the browser policies.
-
 .EXAMPLE
 powershell -ExecutionPolicy Bypass -File .\setup-windows.ps1 -DnsServer 192.168.1.156
-
-.EXAMPLE
-powershell -ExecutionPolicy Bypass -File .\setup-windows.ps1 -Undo
 #>
 #Requires -RunAsAdministrator
-[CmdletBinding(DefaultParameterSetName = 'Setup')]
+[CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true, ParameterSetName = 'Setup')]
+    [Parameter(Mandatory = $true)]
     [ValidateScript({ $_.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetwork })]
     [ipaddress] $DnsServer,
-
-    [Parameter(Mandatory = $true, ParameterSetName = 'Undo')]
-    [switch] $Undo,
 
     [string[]] $InterfaceAlias
 )
@@ -41,6 +33,10 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $CheckName = 'github.com'
+# uninstall-windows.ps1 reads this file and restores the settings in it.
+$BackupPath = Join-Path -Path $env:USERPROFILE -ChildPath '.windohblock-backup.json'
+# A non-empty NameServer value under an interface's key holds the DNS servers set by hand, and empty means DHCP.
+$TcpipInterfacesKey = 'HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces'
 # Windows lists these site-local addresses when no IPv6 DNS server is set, and nothing answers on them.
 $UnsetIpv6DnsPrefix = 'fec0:0:0:ffff::'
 $BrowserDohPolicies = @(
@@ -95,6 +91,63 @@ function Write-Ipv6DnsWarning {
         'Turn off IPv6 DNS in the router, or turn off IPv6 on this connection.')
 }
 
+function Get-AdapterBackup {
+    param($Adapter, [ipaddress] $Server)
+
+    $interfaceKey = Join-Path -Path $TcpipInterfacesKey -ChildPath $Adapter.InterfaceGuid
+    $interfaceSettings = Get-ItemProperty -Path $interfaceKey -Name 'NameServer' -ErrorAction SilentlyContinue
+    $nameServer = ''
+    if ($null -ne $interfaceSettings) {
+        $nameServer = $interfaceSettings.NameServer
+    }
+    # A connection that already uses only the server was set up earlier without a backup, so restore DHCP for it.
+    $isAlreadyServer = $nameServer.Trim() -eq "$Server"
+    if ($isAlreadyServer) {
+        $nameServer = ''
+    }
+    return [pscustomobject]@{ Name = $Adapter.Name; InterfaceGuid = $Adapter.InterfaceGuid; NameServer = $nameServer }
+}
+
+function Get-PolicyBackup {
+    param($Policy)
+
+    $currentSettings = Get-ItemProperty -Path $Policy.Key -Name $Policy.Name -ErrorAction SilentlyContinue
+    if ($null -eq $currentSettings) {
+        return [pscustomobject]@{ Key = $Policy.Key; Name = $Policy.Name; HadValue = $false; Value = $null; Type = $null }
+    }
+    $valueKind = (Get-Item -Path $Policy.Key).GetValueKind($Policy.Name).ToString()
+    return [pscustomobject]@{ Key = $Policy.Key; Name = $Policy.Name; HadValue = $true; Value = $currentSettings.($Policy.Name); Type = $valueKind }
+}
+
+function Read-SettingsBackup {
+    if (-not (Test-Path -Path $BackupPath)) {
+        return $null
+    }
+    return Get-Content -Path $BackupPath -Raw | ConvertFrom-Json
+}
+
+function Save-SettingsBackup {
+    param($Adapters, [ipaddress] $Server)
+
+    # An existing backup holds the settings from before the first setup, so a second run keeps them and adds only
+    # connections that the backup does not list yet.
+    $backup = Read-SettingsBackup
+    if ($null -eq $backup) {
+        $policyBackups = @($BrowserDohPolicies | ForEach-Object { Get-PolicyBackup -Policy $_ })
+        $backup = [pscustomobject]@{ Adapters = @(); BrowserPolicies = $policyBackups }
+    }
+
+    $savedAdapters = @($backup.Adapters | Where-Object { $null -ne $_ })
+    $savedGuids = @($savedAdapters | ForEach-Object { $_.InterfaceGuid })
+    $newAdapters = @($Adapters | Where-Object { $savedGuids -notcontains $_.InterfaceGuid })
+    $backup.Adapters = $savedAdapters + @($newAdapters | ForEach-Object { Get-AdapterBackup -Adapter $_ -Server $Server })
+
+    $backup | ConvertTo-Json -Depth 4 | Set-Content -Path $BackupPath -Encoding UTF8 -Force
+    $backupFile = Get-Item -Path $BackupPath -Force
+    $backupFile.Attributes = $backupFile.Attributes -bor [System.IO.FileAttributes]::Hidden
+    Write-Output "Saved the previous settings in $BackupPath."
+}
+
 function Disable-BrowserDoh {
     foreach ($policy in $BrowserDohPolicies) {
         # New-Item -Force on an existing registry key deletes its values, so create only a missing key.
@@ -105,16 +158,11 @@ function Disable-BrowserDoh {
     }
 }
 
-function Restore-BrowserDoh {
-    foreach ($policy in $BrowserDohPolicies) {
-        Remove-ItemProperty -Path $policy.Key -Name $policy.Name -ErrorAction SilentlyContinue
-    }
-}
-
 function Install-Windohblock {
     param([ipaddress] $Server, $Adapters)
 
     Assert-ServerAnswer -Server $Server
+    Save-SettingsBackup -Adapters $Adapters -Server $Server
 
     foreach ($adapter in $Adapters) {
         Set-DnsClientServerAddress -InterfaceIndex $adapter.ifIndex -ServerAddresses "$Server"
@@ -127,23 +175,5 @@ function Install-Windohblock {
     Write-Output 'Turned off DNS-over-HTTPS in Chrome, Edge and Firefox. Restart the browsers to apply it.'
 }
 
-function Uninstall-Windohblock {
-    param($Adapters)
-
-    foreach ($adapter in $Adapters) {
-        Set-DnsClientServerAddress -InterfaceIndex $adapter.ifIndex -ResetServerAddresses
-        Write-Output "$($adapter.Name) uses the DNS servers from DHCP again."
-    }
-
-    Restore-BrowserDoh
-    Clear-DnsClientCache
-    Write-Output 'Removed the DNS-over-HTTPS policies from Chrome, Edge and Firefox. Restart the browsers to apply it.'
-}
-
 $targetAdapters = Get-TargetAdapter -Alias $InterfaceAlias
-if ($Undo) {
-    Uninstall-Windohblock -Adapters $targetAdapters
-}
-else {
-    Install-Windohblock -Server $DnsServer -Adapters $targetAdapters
-}
+Install-Windohblock -Server $DnsServer -Adapters $targetAdapters

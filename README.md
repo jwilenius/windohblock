@@ -9,7 +9,8 @@ Two scripts do most of the setup:
 | Script | Where it runs | What it does |
 |---|---|---|
 | `start-server.sh` | On the server | Saves the listen address, makes Docker start at boot, starts Blocky, and checks that Blocky answers. See [Set up the server](#set-up-the-server). |
-| `setup-windows.ps1` | On the Windows PC | Points the PC's network connections at the server and turns off secure DNS in Chrome, Edge and Firefox. `-Undo` reverts both changes. See [Set up the Windows PC](#set-up-the-windows-pc). |
+| `setup-windows.ps1` | On the Windows PC | Saves the current settings, points the PC's network connections at the server, and turns off secure DNS in Chrome, Edge and Firefox. See [Set up the Windows PC](#set-up-the-windows-pc). |
+| `uninstall-windows.ps1` | On the Windows PC | Restores the settings that `setup-windows.ps1` saved. See [Stop or remove windohblock](#stop-or-remove-windohblock). |
 
 ## What you need
 
@@ -103,7 +104,7 @@ Run every command in this section on the server, from the repository root.
 
 ## Set up the Windows PC
 
-1. **Copy `setup-windows.ps1` to the PC.**
+1. **Copy `setup-windows.ps1` and `uninstall-windows.ps1` to the PC.**
 
 2. **Run `setup-windows.ps1` with the server's address.**
    Open PowerShell as administrator, go to the folder with the script, and run:
@@ -114,6 +115,8 @@ Run every command in this section on the server, from the repository root.
 
    `setup-windows.ps1` does these steps:
    - It checks that the server answers DNS lookups, and stops without changing anything if it does not.
+   - It saves the current DNS servers of each network connection and the current browser policies in the hidden file `.windohblock-backup.json` in your user folder, for example `C:\Users\<you>\.windohblock-backup.json`.
+     If the file already exists, for example when you run the script a second time, the script keeps the saved settings and adds only connections that the file does not list yet.
    - It makes the server the only IPv4 DNS server of every physical network connection with IPv4, connected or not, so the PC also uses windohblock when it switches between Ethernet and Wi-Fi.
    - It warns about any IPv6 DNS server that a connection gets from the router, because the PC can send lookups to that server and skip windohblock.
    - It sets browser policies that turn off DNS-over-HTTPS (secure DNS) in Chrome, Edge and Firefox, because a browser with secure DNS sends lookups to a public DNS service and skips windohblock.
@@ -168,11 +171,12 @@ Point the PC back at the router first, or the PC cannot look up any name once th
 Run this in an administrator PowerShell:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\setup-windows.ps1 -Undo
+powershell -ExecutionPolicy Bypass -File .\uninstall-windows.ps1
 ```
 
-`setup-windows.ps1 -Undo` returns every physical network connection with IPv4 to the DNS servers from DHCP, and removes the browser policies.
-If you set up the PC by hand, set DNS server assignment back to Automatic (DHCP) in Settings instead.
+`uninstall-windows.ps1` restores the DNS servers and browser policies from `.windohblock-backup.json`, clears the DNS cache, and deletes the file.
+Run it as the same Windows user that ran `setup-windows.ps1`, because each user has their own user folder.
+If the backup file is missing, or you set up the PC by hand, set DNS server assignment back to Automatic (DHCP) in Settings instead.
 
 Then stop the containers on the server:
 
@@ -185,8 +189,8 @@ docker compose down
 - **The PC cannot open any website.**
   The server is off, the containers are stopped, or the server got a new address.
   Run `./start-server.sh` on the server, which starts the containers and reports whether Blocky answers.
-  To get the PC online at once, run `setup-windows.ps1 -Undo` as described in [Stop or remove windohblock](#stop-or-remove-windohblock).
-- **`setup-windows.ps1` does not start.**
+  To get the PC online at once, run `uninstall-windows.ps1` as described in [Stop or remove windohblock](#stop-or-remove-windohblock).
+- **`setup-windows.ps1` or `uninstall-windows.ps1` does not start.**
   Windows blocks scripts by default, so start it through `powershell -ExecutionPolicy Bypass -File` as shown in [Set up the Windows PC](#set-up-the-windows-pc).
   `#Requires -RunAsAdministrator` in the error means the PowerShell window does not run as administrator.
 - **`docker compose up` fails with `cannot assign requested address`.**
@@ -212,7 +216,7 @@ docker compose down
 
 - Blocking applies only while the PC uses the server, so it stops when the PC uses a VPN or a program with its own secure DNS.
 - On another network, a PC set up with `setup-windows.ps1` cannot look up any name, because it still asks the server at home.
-  Run `setup-windows.ps1 -Undo` before you take the PC elsewhere.
+  Run `uninstall-windows.ps1` before you take the PC elsewhere.
 - Connections that are open when a window starts stay open until the browser closes them.
 - After a window ends, a domain can stay blocked for up to 2 minutes, because `sync` checks once a minute and the PC caches a blocked answer for 1 minute.
 - If the server is off, the PC cannot look up any name.
