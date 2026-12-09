@@ -8,7 +8,7 @@ Two scripts do most of the setup:
 
 | Script | Where it runs | What it does |
 |---|---|---|
-| `start-server.sh` | On the server | Saves the listen address, makes Docker start at boot, starts Blocky, and checks that Blocky answers. See [Set up the server](#set-up-the-server). |
+| `start-server.sh` | On the server | Saves the listen address, installs `windohblock.service` so windohblock starts at boot, starts Blocky, and checks that Blocky answers. See [Set up the server](#set-up-the-server). |
 | `setup-windows.ps1` | On the Windows PC | Saves the current settings, points the PC's network connections at the server, and turns off secure DNS in Chrome, Edge and Firefox. See [Set up the Windows PC](#set-up-the-windows-pc). |
 | `uninstall-windows.ps1` | On the Windows PC | Restores the settings that `setup-windows.ps1` saved. See [Stop or remove windohblock](#stop-or-remove-windohblock). |
 
@@ -85,14 +85,16 @@ Run every command in this section on the server, from the repository root.
 
    `start-server.sh` does these steps:
    - It checks that the address belongs to the server, and saves it as `LISTEN_IP` in `.env`.
-   - It makes the Docker service start at boot, and asks for your sudo password if it has to change that setting.
+   - It installs and enables the systemd service `windohblock.service`, which runs `docker compose up -d` at boot, and asks for your sudo password if the service is missing or out of date.
+     The service also starts a socket-activated Docker, so `docker.service` can stay disabled.
    - It starts both containers with `docker compose up -d`.
    - It waits up to 30 seconds for Blocky to answer a lookup of `github.com`, and prints the command to run on the Windows PC.
 
    Without an address, `start-server.sh` reuses the address in `.env`, or detects the address of the network card that reaches the internet when `.env` does not exist.
    You can run `start-server.sh` again at any time.
    After the server gets a new address, run `start-server.sh` with the new address, and run `setup-windows.ps1` again on the PC.
-   Both containers restart on their own after a reboot, so you do not need to run `start-server.sh` at boot.
+   `windohblock.service` starts both containers after a reboot, so you do not need to run `start-server.sh` at boot.
+   If you move the repository folder, run `start-server.sh` again, because the service points at the folder.
 
 7. **Check a blocked domain.**
 
@@ -178,17 +180,23 @@ powershell -ExecutionPolicy Bypass -File .\uninstall-windows.ps1
 Run it as the same Windows user that ran `setup-windows.ps1`, because each user has their own user folder.
 If the backup file is missing, or you set up the PC by hand, set DNS server assignment back to Automatic (DHCP) in Settings instead.
 
-Then stop the containers on the server:
+Then stop the containers on the server and remove the boot service, or the containers start again at the next boot:
 
 ```sh
 docker compose down
+sudo systemctl disable windohblock.service
+sudo rm /etc/systemd/system/windohblock.service
+sudo systemctl daemon-reload
 ```
+
+To stop windohblock for now and keep the boot service, run only `docker compose down`.
 
 ## Troubleshooting
 
 - **The PC cannot open any website.**
   The server is off, the containers are stopped, or the server got a new address.
   Run `./start-server.sh` on the server, which starts the containers and reports whether Blocky answers.
+  If the containers did not start after a reboot, run `systemctl status windohblock` and `journalctl -u windohblock -b` on the server.
   To get the PC online at once, run `uninstall-windows.ps1` as described in [Stop or remove windohblock](#stop-or-remove-windohblock).
 - **`setup-windows.ps1` or `uninstall-windows.ps1` does not start.**
   Windows blocks scripts by default, so start it through `powershell -ExecutionPolicy Bypass -File` as shown in [Set up the Windows PC](#set-up-the-windows-pc).
