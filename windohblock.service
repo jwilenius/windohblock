@@ -1,0 +1,18 @@
+# start-server.sh fills in @REPO_DIR@ and @DOCKER@ and installs this unit as /etc/systemd/system/windohblock.service.
+# Running `docker compose up -d` at boot also starts a socket-activated Docker daemon, so docker.service can stay disabled.
+[Unit]
+Description=windohblock DNS blocker
+Wants=docker.socket network-online.target
+After=docker.socket network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=@REPO_DIR@
+ExecStart=@DOCKER@ compose up -d
+# Retries cover a LAN address that is not assigned yet, which makes the port binding fail.
+Restart=on-failure
+RestartSec=10s
+
+[Install]
+WantedBy=multi-user.target

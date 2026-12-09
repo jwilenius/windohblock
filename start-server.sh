@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Starts windohblock on this server and checks that Blocky answers DNS lookups.
+# Starts windohblock on this server, installs windohblock.service so it starts at boot, and checks that Blocky answers
+# DNS lookups.
 #
 # Usage: ./start-server.sh [LISTEN_IP]
 #
@@ -10,6 +11,8 @@ set -euo pipefail
 readonly ENV_FILE=".env"
 readonly CHECK_NAME="github.com"
 readonly ANSWER_ATTEMPTS=15
+readonly SERVICE_NAME="windohblock.service"
+readonly SERVICE_PATH="/etc/systemd/system/$SERVICE_NAME"
 
 cd "$(dirname "$0")"
 
@@ -49,12 +52,20 @@ require_docker_compose() {
     exit 1
 }
 
-enable_docker_at_boot() {
-    if systemctl is-enabled --quiet docker; then
+render_boot_service() {
+    sed -e "s|@REPO_DIR@|$PWD|g" -e "s|@DOCKER@|$(command -v docker)|g" "$SERVICE_NAME"
+}
+
+install_boot_service() {
+    local service_unit
+    service_unit="$(render_boot_service)"
+    if [[ -f $SERVICE_PATH && "$(<"$SERVICE_PATH")" == "$service_unit" ]] && systemctl is-enabled --quiet "$SERVICE_NAME"; then
         return
     fi
-    echo "Making Docker start at boot, which needs sudo."
-    sudo systemctl enable --now docker
+    echo "Installing $SERVICE_PATH so windohblock starts at boot, which needs sudo."
+    echo "$service_unit" | sudo tee "$SERVICE_PATH" >/dev/null
+    sudo systemctl daemon-reload
+    sudo systemctl enable "$SERVICE_NAME"
 }
 
 wait_for_answer() {
@@ -84,7 +95,7 @@ main() {
     fi
     echo "LISTEN_IP=$listen_ip" >"$ENV_FILE"
 
-    enable_docker_at_boot
+    install_boot_service
     docker compose up -d
 
     if ! wait_for_answer "$listen_ip"; then
