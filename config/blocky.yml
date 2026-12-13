@@ -3,6 +3,7 @@
 upstreams:
   groups:
     default:
+      # start-server.sh replaces this address with the router found on the default route.
       - 192.168.1.1
 
 blocking:

@@ -10,19 +10,24 @@ turn off DNS-over-HTTPS, and clears the DNS cache.
 uninstall-windows.ps1 restores the saved settings.
 
 .PARAMETER DnsServer
-The IPv4 address of the windohblock server, for example 192.168.1.156.
+The IPv4 address of the windohblock server, the address that start-server.sh printed on the server.
+When omitted, the script reads the address from server-address.txt next to this script, a file that
+start-server.sh writes on the server, so copy that file to the PC together with the scripts.
 
 .PARAMETER InterfaceAlias
 The network connections to change, as Get-NetAdapter names them.
 By default the script changes every physical network connection that has IPv4 turned on, connected or not.
 
 .EXAMPLE
-powershell -ExecutionPolicy Bypass -File .\setup-windows.ps1 -DnsServer 192.168.1.156
+powershell -ExecutionPolicy Bypass -File .\setup-windows.ps1
+
+.EXAMPLE
+powershell -ExecutionPolicy Bypass -File .\setup-windows.ps1 -DnsServer 10.10.10.50
 #>
 #Requires -RunAsAdministrator
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true)]
+    [Parameter(Mandatory = $false)]
     [ValidateScript({ $_.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetwork })]
     [ipaddress] $DnsServer,
 
@@ -31,6 +36,21 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+
+if ($null -eq $DnsServer) {
+    $addressFile = Join-Path -Path $PSScriptRoot -ChildPath 'server-address.txt'
+    if (-not (Test-Path -Path $addressFile)) {
+        throw 'No server address given. Pass -DnsServer with the address that start-server.sh printed on the server, or copy server-address.txt from the server next to this script.'
+    }
+    $addressText = (Get-Content -Path $addressFile -Raw).Trim()
+    if (-not [ipaddress]::TryParse($addressText, [ref]$DnsServer)) {
+        throw "server-address.txt does not hold an IPv4 address: '$addressText'."
+    }
+    Write-Output "Using the windohblock server at $DnsServer, read from server-address.txt."
+}
+else {
+    Write-Output "Using the windohblock server at $DnsServer, given with -DnsServer."
+}
 
 $CheckName = 'github.com'
 # uninstall-windows.ps1 reads this file and restores the settings in it.
