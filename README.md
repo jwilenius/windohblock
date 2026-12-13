@@ -8,7 +8,7 @@ Two scripts do most of the setup:
 
 | Script | Where it runs | What it does |
 |---|---|---|
-| `start-server.sh` | On the server | Saves the listen address, installs `windohblock.service` so windohblock starts at boot, starts Blocky, and checks that Blocky answers. See [Set up the server](#set-up-the-server). |
+| `start-server.sh` | On the server | Finds the server's LAN address and the router address, saves them, installs `windohblock.service` so windohblock starts at boot, starts Blocky, and checks that Blocky answers. See [Set up the server](#set-up-the-server). |
 | `setup-windows.ps1` | On the Windows PC | Saves the current settings, points the PC's network connections at the server, and turns off secure DNS in Chrome, Edge and Firefox. See [Set up the Windows PC](#set-up-the-windows-pc). |
 | `uninstall-windows.ps1` | On the Windows PC | Restores the settings that `setup-windows.ps1` saved. See [Stop or remove windohblock](#stop-or-remove-windohblock). |
 
@@ -19,8 +19,11 @@ Two scripts do most of the setup:
   On Ubuntu, `sudo apt install docker.io docker-compose-v2 dnsutils` installs Docker, the Compose plugin and `dig`.
   Your user must be in the `docker` group, which `sudo usermod -aG docker $USER` does after you log in again.
 - A router that answers DNS on its LAN address.
-  The configuration assumes `192.168.1.1`.
+  `start-server.sh` finds the router address itself and sets it in `config/blocky.yml`, so you do not need to know it.
 - Admin rights on the Windows PC and on the router's admin page.
+
+Home networks use different address ranges, for example `192.168.1.x`, `192.168.0.x` or `10.10.10.x`, and none of them is special.
+Every address in this guide is found on your own machines with the commands shown below, and the scripts print the addresses they use, so you never need to copy an example address.
 
 ## Set up the server
 
@@ -33,17 +36,19 @@ Run every command in this section on the server, from the repository root.
    ip link show ens9
    ```
 
-   The first command lists the addresses, for example `ens9 UP 192.168.1.156/24`.
+   The first command lists the addresses, for example `ens9 UP 10.10.10.50/24` on a network that uses the `10.10.10.x` range.
    The second command shows the card's MAC address after `link/ether`.
    Replace `ens9` with your card's name.
+   You do not need to note the address yet, because `start-server.sh` detects and prints it in step 6.
 
 2. **Reserve the address in the router.**
    Open the router's admin page, find the DHCP reservation or static lease setting, and reserve the server's address for its MAC address.
    Without a reservation, the router can give the server a new address, and Blocky stops answering.
 
 3. **Check the router address.**
-   If your router is not `192.168.1.1`, change the address under `upstreams.groups.default` in `config/blocky.yml`.
-   `ip route | grep default` shows the router address after `via`.
+   `ip route | grep default` shows the router address after `via`, for example `default via 10.10.10.1`.
+   `start-server.sh` sets this address as the upstream under `upstreams.groups.default` in `config/blocky.yml` and prints it, so you normally do not need to edit the file.
+   Edit `config/blocky.yml` by hand only if your router does not answer DNS on that address, for example when DNS goes to a separate device.
 
 4. **List the domains to block.**
    Edit `config/focus.txt` and put one domain per line:
@@ -80,17 +85,20 @@ Run every command in this section on the server, from the repository root.
 6. **Start windohblock.**
 
    ```sh
-   ./start-server.sh 192.168.1.156
+   ./start-server.sh
    ```
 
    `start-server.sh` does these steps:
-   - It checks that the address belongs to the server, and saves it as `LISTEN_IP` in `.env`.
+   - It finds the server's LAN address, the address of the network card that reaches the internet, prints it as `Server address:`, and saves it as `LISTEN_IP` in `.env` and in `server-address.txt`.
+     You can also pass an address explicitly: `./start-server.sh 10.10.10.50`.
+   - It checks that the address belongs to the server.
+   - It finds the router on the default route, prints it as `Router address:`, and sets it as the upstream in `config/blocky.yml`.
    - It installs and enables the systemd service `windohblock.service`, which runs `docker compose up -d` at boot, and asks for your sudo password if the service is missing or out of date.
      The service also starts a socket-activated Docker, so `docker.service` can stay disabled.
    - It starts both containers with `docker compose up -d`.
    - It waits up to 30 seconds for Blocky to answer a lookup of `github.com`, and prints the command to run on the Windows PC.
 
-   Without an address, `start-server.sh` reuses the address in `.env`, or detects the address of the network card that reaches the internet when `.env` does not exist.
+   When `.env` already exists, `start-server.sh` reuses the `LISTEN_IP` saved there instead of detecting anew.
    You can run `start-server.sh` again at any time.
    After the server gets a new address, run `start-server.sh` with the new address, and run `setup-windows.ps1` again on the PC.
    `windohblock.service` starts both containers after a reboot, so you do not need to run `start-server.sh` at boot.
@@ -99,21 +107,32 @@ Run every command in this section on the server, from the repository root.
 7. **Check a blocked domain.**
 
    ```sh
-   dig @192.168.1.156 www.youtube.com
+   dig @<server address> www.youtube.com
    ```
 
+   Use the address that `start-server.sh` printed as `Server address:`, for example `dig @10.10.10.50 www.youtube.com`.
    A blocked domain returns `status: NOERROR` outside a window and `status: NXDOMAIN` inside one.
 
 ## Set up the Windows PC
 
-1. **Copy `setup-windows.ps1` and `uninstall-windows.ps1` to the PC.**
+1. **Copy `setup-windows.ps1`, `uninstall-windows.ps1` and `server-address.txt` to the PC, into one folder.**
+   `server-address.txt` is the file that `start-server.sh` wrote on the server, and it holds the address that the server actually uses.
 
-2. **Run `setup-windows.ps1` with the server's address.**
-   Open PowerShell as administrator, go to the folder with the script, and run:
+2. **Run `setup-windows.ps1`.**
+   Open PowerShell as administrator, go to the folder with the files, and run:
 
    ```powershell
-   powershell -ExecutionPolicy Bypass -File .\setup-windows.ps1 -DnsServer 192.168.1.156
+   powershell -ExecutionPolicy Bypass -File .\setup-windows.ps1
    ```
+
+   The script reads the server address from `server-address.txt` and prints `Using the windohblock server at <address>`, so you can check that it uses the address that `start-server.sh` printed as `Server address:`.
+   To use another address instead, pass it explicitly, for example on a network that uses the `10.10.10.x` range:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\setup-windows.ps1 -DnsServer 10.10.10.50
+   ```
+
+   The address must be the server's own LAN address, the one from `server-address.txt` or from `start-server.sh`, not an example address from this guide.
 
    `setup-windows.ps1` does these steps:
    - It checks that the server answers DNS lookups, and stops without changing anything if it does not.
