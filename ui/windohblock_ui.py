@@ -18,6 +18,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from config_files import (
+    CLOCK_FORMAT,
     DomainError,
     add_domain,
     normalize_domain,
@@ -67,7 +68,6 @@ SCHEDULE_ANCHOR = "#schedule"
 SITES_ANCHOR = "#sites"
 # `Sec-Fetch-Site` values for a form on the UI's own page, or a request the user typed.
 SAME_SITE_FETCHES = frozenset({"same-origin", "none"})
-CLOCK_FORMAT = "%H:%M"
 
 
 class EditError(ValueError):
@@ -254,6 +254,7 @@ def create_app(editor: ConfigEditor, password: str) -> Flask:
     app = Flask(__name__)
     # Messages between a form post and the next page live in a signed cookie; a new key per start is enough.
     app.secret_key = secrets.token_bytes(32)
+    app.jinja_env.filters["clock"] = lambda moment: moment.strftime(CLOCK_FORMAT)
 
     @app.before_request
     def guard_request() -> Response | None:

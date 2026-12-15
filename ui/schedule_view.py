@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from datetime import time as clock_time
 
+from config_files import CLOCK_FORMAT
 from windohblock_sync import DAY_NUMBERS, DAYS_PER_WEEK, BlockWindow, is_block_active
 
 MINUTES_PER_DAY = 24 * 60
@@ -88,7 +89,7 @@ def _span(start_minute: int, end_minute: int) -> TimelineSpan:
 
 def describe_moment(moment: datetime, now: datetime) -> str:
     """Describe a moment within the next week in words, such as `tomorrow at 08:00`."""
-    clock_text = moment.strftime("%H:%M")
+    clock_text = moment.strftime(CLOCK_FORMAT)
     days_ahead = (moment.date() - now.date()).days
     match days_ahead:
         case 0:

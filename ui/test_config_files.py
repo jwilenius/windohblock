@@ -5,6 +5,7 @@ from datetime import time as clock_time
 from pathlib import Path
 
 from config_files import (
+    SCHEDULE_HEADER,
     DomainError,
     add_domain,
     normalize_domain,
@@ -23,6 +24,7 @@ WEEKEND_NIGHTS = BlockWindow(
     days=frozenset({5, 6}), start=clock_time(22, 30), end=clock_time(7)
 )
 DENYLIST = "# Header comment\n*.youtube.com\n\n# Video\nnetflix.com\n"
+COMMITTED_SCHEDULE = Path(__file__).parent.parent / "config" / "schedule.toml"
 
 
 class FileTestCase(unittest.TestCase):
@@ -56,6 +58,12 @@ class RenderScheduleTest(FileTestCase):
         path.write_text(render_schedule([]), encoding="utf-8")
 
         self.assertEqual(load_schedule(path), ())
+
+    def test_committed_schedule_has_same_header(self) -> None:
+        # The UI writes `SCHEDULE_HEADER`, so a different header in the repository would change on the first save.
+        committed_text = COMMITTED_SCHEDULE.read_text(encoding="utf-8")
+
+        self.assertTrue(committed_text.startswith(SCHEDULE_HEADER))
 
 
 class SaveScheduleTest(FileTestCase):

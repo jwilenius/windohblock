@@ -108,7 +108,7 @@
           <form class="window-form" method="post" action="{{ url_for('save_window', index=loop.index0) }}">
             <input type="hidden" name="shown" value="{{ window_token(window) }}">
             {{ day_picker(window.days) }}
-            {{ time_fields(window.start.strftime('%H:%M'), window.end.strftime('%H:%M')) }}
+            {{ time_fields(window.start | clock, window.end | clock) }}
             <div class="actions">
               <button type="submit" class="button">Save</button>
               <button type="submit" class="button quiet" formaction="{{ url_for('remove_window', index=loop.index0) }}" formnovalidate>Remove</button>
