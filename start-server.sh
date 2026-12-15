@@ -2,8 +2,10 @@
 # Starts windohblock on this server, installs windohblock.service so it starts at boot, and checks that Blocky answers
 # DNS lookups.
 #
-# Usage: ./start-server.sh [LISTEN_IP]
+# Usage: ./start-server.sh [--ui-password PASSWORD] [LISTEN_IP]
 #
+# PASSWORD protects the web UI on port 8080, and the script saves it in .env.
+# The first run needs it, and later runs reuse the password in .env.
 # LISTEN_IP is the LAN address that Blocky listens on, and the script saves it in .env.
 # Without it, the script reuses the address in .env, or detects the address of the default route when .env is missing.
 # The script prints the address it chose, writes it to server-address.txt for the Windows setup, and finds the
@@ -17,6 +19,8 @@ readonly CHECK_NAME="github.com"
 readonly ANSWER_ATTEMPTS=15
 readonly SERVICE_NAME="windohblock.service"
 readonly SERVICE_PATH="/etc/systemd/system/$SERVICE_NAME"
+readonly UI_PORT=8080
+readonly USAGE="Usage: $0 [--ui-password PASSWORD] [LISTEN_IP]"
 
 cd "$(dirname "$0")"
 
@@ -28,18 +32,85 @@ detect_gateway() {
     ip -4 route get 1.1.1.1 2>/dev/null | awk '{ for (i = 1; i < NF; i++) if ($i == "via") { print $(i + 1); exit } }'
 }
 
+# Sets ARG_LISTEN_IP and ARG_UI_PASSWORD, which stay empty when the command line leaves them out.
+parse_arguments() {
+    ARG_LISTEN_IP=""
+    ARG_UI_PASSWORD=""
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --ui-password)
+                [[ $# -ge 2 && -n $2 ]] || fail_usage "--ui-password needs a password."
+                ARG_UI_PASSWORD="$2"
+                shift 2
+                ;;
+            --ui-password=*)
+                ARG_UI_PASSWORD="${1#--ui-password=}"
+                [[ -n $ARG_UI_PASSWORD ]] || fail_usage "--ui-password needs a password."
+                shift
+                ;;
+            -*)
+                fail_usage "unknown option '$1'."
+                ;;
+            *)
+                [[ -z $ARG_LISTEN_IP ]] || fail_usage "pass one LISTEN_IP at most."
+                ARG_LISTEN_IP="$1"
+                shift
+                ;;
+        esac
+    done
+}
+
+fail_usage() {
+    echo "error: $1" >&2
+    echo "$USAGE" >&2
+    exit 1
+}
+
+# Prints the value of KEY in .env, without the single quotes around it.
+read_env_value() {
+    local key="$1"
+    [[ -f $ENV_FILE ]] || return 0
+    sed -n -E "s/^$key='?([^']*)'?\$/\1/p" "$ENV_FILE"
+}
+
 # Sets LISTEN_IP and LISTEN_IP_SOURCE.
 resolve_listen_ip() {
-    if [[ $# -gt 0 ]]; then
-        LISTEN_IP="$1"
+    if [[ -n $ARG_LISTEN_IP ]]; then
+        LISTEN_IP="$ARG_LISTEN_IP"
         LISTEN_IP_SOURCE="the command line argument"
-    elif [[ -f $ENV_FILE ]]; then
-        LISTEN_IP="$(sed -n 's/^LISTEN_IP=//p' "$ENV_FILE")"
+    elif [[ -n "$(read_env_value LISTEN_IP)" ]]; then
+        LISTEN_IP="$(read_env_value LISTEN_IP)"
         LISTEN_IP_SOURCE="$ENV_FILE"
     else
         LISTEN_IP="$(detect_lan_ip)"
         LISTEN_IP_SOURCE="auto-detected from the network card that reaches the internet"
     fi
+}
+
+# Sets UI_PASSWORD from the command line, or else from .env.
+resolve_ui_password() {
+    UI_PASSWORD="${ARG_UI_PASSWORD:-$(read_env_value WINDOHBLOCK_UI_PASSWORD)}"
+    if [[ -z $UI_PASSWORD ]]; then
+        fail_usage "the web UI needs a password. Pass one with --ui-password."
+    fi
+    # .env keeps the password in single quotes, so that Docker Compose reads characters such as $ literally.
+    if [[ $UI_PASSWORD == *"'"* || $UI_PASSWORD == *$'\n'* ]]; then
+        fail_usage "the UI password cannot contain a single quote or a line break."
+    fi
+}
+
+# Saves the settings that compose.yaml reads, readable by this user only because it holds the UI password.
+write_env_file() {
+    local listen_ip="$1"
+    touch "$ENV_FILE"
+    chmod 600 "$ENV_FILE"
+    {
+        echo "LISTEN_IP=$listen_ip"
+        echo "WINDOHBLOCK_UI_PASSWORD='$UI_PASSWORD'"
+        # The UI runs as the owner of config/, so the files it rewrites keep their owner.
+        echo "WINDOHBLOCK_UID=$(stat -c %u config)"
+        echo "WINDOHBLOCK_GID=$(stat -c %g config)"
+    } >"$ENV_FILE"
 }
 
 # Blocky forwards lookups to the router, so keep the upstream in config/blocky.yml on the default route's gateway.
@@ -113,26 +184,29 @@ main() {
     require_dig
     require_docker_compose
 
-    resolve_listen_ip "$@"
+    parse_arguments "$@"
+    resolve_listen_ip
+    resolve_ui_password
     local listen_ip="$LISTEN_IP"
     if ! is_own_address "$listen_ip"; then
         echo "error: '$listen_ip' is not an address of this machine. Run: $0 <LAN address>" >&2
         exit 1
     fi
     echo "Server address: $listen_ip ($LISTEN_IP_SOURCE)."
-    echo "LISTEN_IP=$listen_ip" >"$ENV_FILE"
+    write_env_file "$listen_ip"
     echo "$listen_ip" >"$ADDRESS_FILE"
 
     update_blocky_upstream "$(detect_gateway)"
 
     install_boot_service
-    docker compose up -d
+    docker compose up -d --build
 
     if ! wait_for_answer "$listen_ip"; then
         echo "error: Blocky does not answer on $listen_ip. See: docker compose logs blocky" >&2
         exit 1
     fi
     echo "windohblock answers DNS lookups on $listen_ip."
+    echo "Edit the schedule and the blocked sites at http://$listen_ip:$UI_PORT with any user name and the UI password."
     echo "On the Windows PC, copy setup-windows.ps1, uninstall-windows.ps1 and $ADDRESS_FILE into one folder, then run in an administrator PowerShell:"
     echo "  powershell -ExecutionPolicy Bypass -File .\\setup-windows.ps1"
     echo "setup-windows.ps1 reads the server address $listen_ip from $ADDRESS_FILE."

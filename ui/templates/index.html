@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>windohblock</title>
+  <link rel="icon" href="{{ url_for('static', filename='icon.svg') }}" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+{% macro day_picker(selected_days) %}
+  <fieldset class="days">
+    <legend class="visually-hidden">Days</legend>
+    {% for name, number in day_numbers.items() %}
+      <label class="day-toggle">
+        <input type="checkbox" name="days" value="{{ name }}"{% if number in selected_days %} checked{% endif %}>
+        <span>{{ day_labels[number] }}</span>
+      </label>
+    {% endfor %}
+  </fieldset>
+{% endmacro %}
+
+{% macro time_fields(start, end) %}
+  <div class="times">
+    <label>From <input type="time" name="start" value="{{ start }}" required></label>
+    <label>to <input type="time" name="end" value="{{ end }}" required></label>
+    {% if end < start %}<span class="overnight">the next day</span>{% endif %}
+  </div>
+{% endmacro %}
+
+<header class="masthead">
+  <span class="logo" aria-hidden="true"></span>
+  <span class="wordmark">windohblock</span>
+</header>
+
+<main>
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+      <div class="messages" role="status">
+        {% for kind, text in messages %}
+          <p class="message message-{{ kind }}">{{ text }}</p>
+        {% endfor %}
+      </div>
+    {% endif %}
+  {% endwith %}
+
+  <section class="status status-{{ dashboard.state.value }}" aria-labelledby="status-title">
+    <div class="window-art" aria-hidden="true">
+      <div class="sky"><span class="sun"></span></div>
+      <div class="shutter"></div>
+    </div>
+    <div class="status-text">
+      {% if dashboard.state.value == 'on' %}
+        <h1 id="status-title">Blocking is on</h1>
+        <p>The sites on your block list do not load{% if dashboard.next_switch_text %} until {{ dashboard.next_switch_text }}{% endif %}.</p>
+      {% elif dashboard.state.value == 'off' %}
+        <h1 id="status-title">Sites are open</h1>
+        {% if dashboard.next_switch_text %}
+          <p>Blocking starts {{ dashboard.next_switch_text }}.</p>
+        {% elif dashboard.schedule_error %}
+          <p>The schedule file cannot be read, so blocking stays off until you fix it below.</p>
+        {% else %}
+          <p>No block window is set, so nothing gets blocked. Add a window below.</p>
+        {% endif %}
+      {% else %}
+        <h1 id="status-title">Blocky does not answer</h1>
+        <p>The page cannot tell whether blocking is on, and if Blocky is down, the PC cannot look up any name. On the server, run <code>docker compose ps</code> to check the containers.</p>
+      {% endif %}
+    </div>
+  </section>
+
+  <section id="schedule" class="panel" aria-labelledby="schedule-title">
+    <h2 id="schedule-title">When sites are blocked</h2>
+
+    <div class="week">
+      {% for day in dashboard.timeline %}
+        <div class="day{% if day.is_today %} today{% endif %}">
+          <span class="day-label">{{ day.label }}</span>
+          <div class="track">
+            {% for span in day.spans %}
+              <span class="span" style="left: {{ '%.3f'|format(span.start_percent) }}%; width: {{ '%.3f'|format(span.width_percent) }}%"></span>
+            {% endfor %}
+            {% if day.is_today %}
+              <span class="now" style="left: {{ '%.3f'|format(dashboard.now_percent) }}%" title="Now"></span>
+            {% endif %}
+          </div>
+        </div>
+      {% endfor %}
+      <div class="day hours" aria-hidden="true">
+        <span></span>
+        <div><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
+      </div>
+    </div>
+
+    {% if dashboard.schedule_error %}
+      <p class="message message-error">The schedule file cannot be read: {{ dashboard.schedule_error }}. Fix <code>config/schedule.toml</code> on the server before you change windows here.</p>
+    {% endif %}
+
+    <ul class="windows">
+      {% for window in dashboard.windows %}
+        <li>
+          <form class="window-form" method="post" action="{{ url_for('save_window', index=loop.index0) }}">
+            <input type="hidden" name="shown" value="{{ window_token(window) }}">
+            {{ day_picker(window.days) }}
+            {{ time_fields(window.start.strftime('%H:%M'), window.end.strftime('%H:%M')) }}
+            <div class="actions">
+              <button type="submit" class="button">Save</button>
+              <button type="submit" class="button quiet" formaction="{{ url_for('remove_window', index=loop.index0) }}" formnovalidate>Remove</button>
+            </div>
+          </form>
+        </li>
+      {% else %}
+        <li class="empty">No block windows yet. Add one, and the sites on your list stop loading during it.</li>
+      {% endfor %}
+    </ul>
+
+    <form class="window-form new-window" method="post" action="{{ url_for('add_window') }}">
+      <h3>Add a window</h3>
+      {{ day_picker([0, 1, 2, 3, 4]) }}
+      {{ time_fields('09:00', '17:00') }}
+      <div class="actions">
+        <button type="submit" class="button primary">Add window</button>
+      </div>
+    </form>
+  </section>
+
+  <section id="sites" class="panel" aria-labelledby="sites-title">
+    <h2 id="sites-title">Blocked sites</h2>
+
+    <form class="site-form" method="post" action="{{ url_for('add_site') }}">
+      <label class="visually-hidden" for="domain">Site to block</label>
+      <div class="site-input">
+        <input id="domain" name="domain" type="text" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="reddit.com" required>
+        <button type="submit" class="button primary">Block site</button>
+      </div>
+      <label class="check">
+        <input type="checkbox" name="include_subdomains" checked>
+        Also block its subdomains, such as www. and m.
+      </label>
+    </form>
+
+    {% if dashboard.denylist_error %}
+      <p class="message message-error">The block list cannot be read: {{ dashboard.denylist_error }}. Check <code>config/focus.txt</code> on the server.</p>
+    {% endif %}
+
+    <ul class="sites">
+      {% for domain in dashboard.domains %}
+        {% set site_name = domain.removeprefix('*.') %}
+        <li class="site">
+          <span class="site-name">{{ site_name }}</span>
+          {% if domain.startswith('*.') %}<span class="site-scope">and subdomains</span>{% endif %}
+          <form method="post" action="{{ url_for('remove_site') }}">
+            <input type="hidden" name="domain" value="{{ domain }}">
+            <button type="submit" class="remove" aria-label="Unblock {{ site_name }}" title="Unblock {{ site_name }}">&times;</button>
+          </form>
+        </li>
+      {% else %}
+        <li class="empty">Your block list is empty. Add a site above.</li>
+      {% endfor %}
+    </ul>
+
+    <p class="hint">Changes apply on the server at once. A Windows PC remembers recent answers for a few minutes, so run <code>ipconfig /flushdns</code> on the PC to apply a change there at once.</p>
+  </section>
+</main>
+</body>
+</html>

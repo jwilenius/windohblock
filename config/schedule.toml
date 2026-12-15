@@ -3,6 +3,7 @@
 # Days: mon, tue, wed, thu, fri, sat, sun.
 # A window whose end is earlier than its start runs past midnight into the next day.
 # windohblock-sync rereads this file every minute.
+# The windohblock UI rewrites this file and keeps only these header comments.
 
 [[window]]
 days = ["mon", "tue", "wed", "thu"]

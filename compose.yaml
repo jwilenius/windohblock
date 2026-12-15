@@ -27,3 +27,29 @@ services:
       - /app/windohblock_sync.py
       - --schedule=/config/schedule.toml
       - --blocky-url=http://blocky:4000
+
+  ui:
+    build: ./ui
+    restart: unless-stopped
+    depends_on:
+      - blocky
+    # Run as the owner of ./config, so the files the UI rewrites keep their owner.
+    user: "${WINDOHBLOCK_UID:-1000}:${WINDOHBLOCK_GID:-1000}"
+    environment:
+      # Without a password the UI answers every request with a hint to set one, and DNS keeps working.
+      WINDOHBLOCK_UI_PASSWORD: ${WINDOHBLOCK_UI_PASSWORD:-}
+      PYTHONPATH: /app/sync
+      PYTHONDONTWRITEBYTECODE: "1"
+    working_dir: /app/ui
+    volumes:
+      - ./ui:/app/ui:ro
+      - ./sync:/app/sync:ro
+      - ./config:/config
+      - /etc/localtime:/etc/localtime:ro
+    ports:
+      - "${LISTEN_IP}:8080:8080"
+    command:
+      - waitress-serve
+      - --listen=*:8080
+      - --call
+      - windohblock_ui:create_app_from_env

@@ -1,6 +1,6 @@
 # Domains blocked during the windows in schedule.toml.
 # Write `*.example.com` to block example.com and all of its subdomains.
-# Restart Blocky after editing: docker compose restart blocky
+# The windohblock UI edits this file and reloads Blocky. After editing it by hand, run: docker compose restart blocky
 *.youtube.com
 *.crunchyroll.com
 *.netflix.com
