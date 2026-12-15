@@ -50,6 +50,7 @@ from windohblock_sync import (
     BlockWindow,
     BlockyClient,
     ScheduleError,
+    is_block_active,
     load_schedule,
     sync_once,
 )
@@ -84,6 +85,8 @@ class Dashboard:
     """Everything the page shows."""
 
     state: BlockingState
+    # Blocky's state differs from what the schedule asks for now, until `sync` catches up.
+    is_out_of_step: bool
     next_switch_text: str
     windows: tuple[BlockWindow, ...]
     schedule_error: str
@@ -224,9 +227,17 @@ def build_dashboard(editor: ConfigEditor, now: datetime) -> Dashboard:
         domains = ()
         denylist_error = str(error)
 
-    next_switch = find_next_switch(windows, now)
+    state = editor.read_blocking_state()
+    is_out_of_step = (
+        not schedule_error
+        and state is not BlockingState.UNKNOWN
+        and (state is BlockingState.ON) != is_block_active(windows, now)
+    )
+    # The next switch is a schedule change, so it would name the wrong moment for Blocky's state.
+    next_switch = None if is_out_of_step else find_next_switch(windows, now)
     return Dashboard(
-        state=editor.read_blocking_state(),
+        state=state,
+        is_out_of_step=is_out_of_step,
         next_switch_text=""
         if next_switch is None
         else describe_moment(next_switch, now),

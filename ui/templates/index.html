@@ -52,10 +52,16 @@
     <div class="status-text">
       {% if dashboard.state.value == 'on' %}
         <h1 id="status-title">Blocking is on</h1>
-        <p>The sites on your block list do not load{% if dashboard.next_switch_text %} until {{ dashboard.next_switch_text }}{% endif %}.</p>
+        {% if dashboard.is_out_of_step %}
+          <p>The schedule says sites are open now. The sync container switches Blocky to match it within a minute. If this message stays, run <code>docker compose ps</code> on the server.</p>
+        {% else %}
+          <p>The sites on your block list do not load{% if dashboard.next_switch_text %} until {{ dashboard.next_switch_text }}{% endif %}.</p>
+        {% endif %}
       {% elif dashboard.state.value == 'off' %}
         <h1 id="status-title">Sites are open</h1>
-        {% if dashboard.next_switch_text %}
+        {% if dashboard.is_out_of_step %}
+          <p>The schedule says blocking is on now. The sync container switches Blocky to match it within a minute. If this message stays, run <code>docker compose ps</code> on the server.</p>
+        {% elif dashboard.next_switch_text %}
           <p>Blocking starts {{ dashboard.next_switch_text }}.</p>
         {% elif dashboard.schedule_error %}
           <p>The schedule file cannot be read, so blocking stays off until you fix it below.</p>

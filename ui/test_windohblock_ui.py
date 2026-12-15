@@ -1,14 +1,23 @@
 import base64
 import tempfile
 import unittest
+from datetime import datetime
 from datetime import time as clock_time
 from pathlib import Path
+from unittest import mock
 
 from config_files import render_schedule
 from flask.testing import FlaskClient
 from werkzeug.test import TestResponse
 from windohblock_sync import BlockWindow, load_schedule
-from windohblock_ui import ConfigEditor, create_app, window_token
+from windohblock_ui import (
+    BlockingState,
+    ConfigEditor,
+    Dashboard,
+    build_dashboard,
+    create_app,
+    window_token,
+)
 
 PASSWORD = "open sesame"
 MONDAY_9_TO_17 = BlockWindow(
@@ -17,6 +26,7 @@ MONDAY_9_TO_17 = BlockWindow(
 DENYLIST = "# Sites to block\n*.youtube.com\n"
 WEEKEND_FORM = {"days": ["sat", "sun"], "start": "22:00", "end": "07:00"}
 SHOWN_MONDAY = {"shown": window_token(MONDAY_9_TO_17)}
+MONDAY_8 = datetime(2026, 12, 14, 8)
 
 
 def basic_auth(password: str) -> dict[str, str]:
@@ -45,6 +55,12 @@ class FakeBlocky:
     def _check_up(self) -> None:
         if self.is_down:
             raise ConnectionRefusedError("Blocky is down")
+
+
+class MondayAt8(datetime):
+    @classmethod
+    def now(cls, tz: object = None) -> datetime:
+        return MONDAY_8
 
 
 class AppTestCase(unittest.TestCase):
@@ -153,6 +169,41 @@ class DashboardTest(AppTestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertIn("The block list cannot be read", response.get_data(as_text=True))
+
+
+class BuildDashboardTest(AppTestCase):
+    def build(self) -> Dashboard:
+        return build_dashboard(ConfigEditor(self.config_dir, self.blocky), MONDAY_8)
+
+    def test_names_next_switch_when_blocky_matches_schedule(self) -> None:
+        dashboard = self.build()
+
+        self.assertIs(dashboard.state, BlockingState.OFF)
+        self.assertFalse(dashboard.is_out_of_step)
+        self.assertEqual(dashboard.next_switch_text, "today at 09:00")
+
+    def test_names_no_switch_while_blocky_lags_behind_schedule(self) -> None:
+        self.blocky.is_blocked = True
+
+        dashboard = self.build()
+
+        self.assertIs(dashboard.state, BlockingState.ON)
+        self.assertTrue(dashboard.is_out_of_step)
+        self.assertEqual(dashboard.next_switch_text, "")
+
+    def test_page_explains_blocky_lagging_behind_schedule(self) -> None:
+        self.blocky.is_blocked = True
+
+        with mock.patch("windohblock_ui.datetime", MondayAt8):
+            page = self.get().get_data(as_text=True)
+
+        self.assertIn("The schedule says sites are open now.", page)
+        self.assertNotIn("until today at 09:00", page)
+
+    def test_unknown_state_is_not_out_of_step(self) -> None:
+        self.blocky.is_down = True
+
+        self.assertFalse(self.build().is_out_of_step)
 
 
 class WindowEditTest(AppTestCase):
