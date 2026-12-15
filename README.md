@@ -3,12 +3,13 @@
 windohblock blocks a Windows PC from looking up chosen domains during scheduled time windows.
 A home server runs [Blocky](https://github.com/0xERR0R/blocky), a DNS server, in Docker, and the Windows PC uses that server for every DNS lookup.
 Blocky passes every lookup on to the router, except lookups of blocked domains during a block window, which fail with `NXDOMAIN` (no such domain).
+A web page on the server shows whether blocking is on, and edits the schedule and the blocked domains.
 
 Two scripts do most of the setup:
 
 | Script | Where it runs | What it does |
 |---|---|---|
-| `start-server.sh` | On the server | Finds the server's LAN address and the router address, saves them, installs `windohblock.service` so windohblock starts at boot, starts Blocky, and checks that Blocky answers. See [Set up the server](#set-up-the-server). |
+| `start-server.sh` | On the server | Finds the server's LAN address and the router address, saves them with the web UI password, installs `windohblock.service` so windohblock starts at boot, starts Blocky and the web UI, and checks that Blocky answers. See [Set up the server](#set-up-the-server). |
 | `setup-windows.ps1` | On the Windows PC | Saves the current settings, points the PC's network connections at the server, and turns off secure DNS in Chrome, Edge and Firefox. See [Set up the Windows PC](#set-up-the-windows-pc). |
 | `uninstall-windows.ps1` | On the Windows PC | Restores the settings that `setup-windows.ps1` saved. See [Stop or remove windohblock](#stop-or-remove-windohblock). |
 
@@ -61,6 +62,7 @@ Run every command in this section on the server, from the repository root.
    `*.youtube.com` blocks `youtube.com` and every subdomain such as `www.youtube.com`.
    A line without `*.` blocks only that exact name.
    Lines that start with `#` are comments.
+   You can also skip this step and add the domains later in the [web UI](#use-the-web-ui).
 
 5. **Set the schedule.**
    Edit `config/schedule.toml`.
@@ -81,27 +83,34 @@ Run every command in this section on the server, from the repository root.
    Days are `mon`, `tue`, `wed`, `thu`, `fri`, `sat` and `sun`.
    Write times as quoted `"HH:MM"` strings in the server's local time zone.
    A window whose end is earlier than its start runs past midnight, so the second window above blocks from Sunday 22:00 to Monday 06:00.
+   You can also skip this step and set the windows later in the [web UI](#use-the-web-ui).
 
 6. **Start windohblock.**
 
    ```sh
-   ./start-server.sh
+   ./start-server.sh --ui-password '<password>'
    ```
+
+   Choose a password for the web UI, and put it in single quotes so the shell passes characters such as `$` unchanged.
+   The password cannot contain a single quote.
+   The shell saves the command, password included, in its history, so start the command with a space to keep it out of the history when your shell supports that, as Ubuntu's bash does by default.
 
    `start-server.sh` does these steps:
    - It finds the server's LAN address, the address of the network card that reaches the internet, prints it as `Server address:`, and saves it as `LISTEN_IP` in `.env` and in `server-address.txt`.
      You can also pass an address explicitly: `./start-server.sh 10.10.10.50`.
    - It checks that the address belongs to the server.
+   - It saves the UI password as `WINDOHBLOCK_UI_PASSWORD` in `.env`, which only your user can read.
    - It finds the router on the default route, prints it as `Router address:`, and sets it as the upstream in `config/blocky.yml`.
    - It installs and enables the systemd service `windohblock.service`, which runs `docker compose up -d` at boot, and asks for your sudo password if the service is missing or out of date.
      The service also starts a socket-activated Docker, so `docker.service` can stay disabled.
-   - It starts both containers with `docker compose up -d`.
-   - It waits up to 30 seconds for Blocky to answer a lookup of `github.com`, and prints the command to run on the Windows PC.
+   - It builds the web UI image and starts the three containers with `docker compose up -d --build`.
+   - It waits up to 30 seconds for Blocky to answer a lookup of `github.com`, then prints the web UI address and the command to run on the Windows PC.
 
-   When `.env` already exists, `start-server.sh` reuses the `LISTEN_IP` saved there instead of detecting anew.
+   When `.env` already exists, `start-server.sh` reuses the `LISTEN_IP` and the UI password saved there, so later runs need neither.
+   To change the password, run `start-server.sh --ui-password '<new password>'`.
    You can run `start-server.sh` again at any time.
    After the server gets a new address, run `start-server.sh` with the new address, and run `setup-windows.ps1` again on the PC.
-   `windohblock.service` starts both containers after a reboot, so you do not need to run `start-server.sh` at boot.
+   `windohblock.service` starts the containers after a reboot, so you do not need to run `start-server.sh` at boot.
    If you move the repository folder, run `start-server.sh` again, because the service points at the folder.
 
 7. **Check a blocked domain.**
@@ -175,16 +184,40 @@ Use these steps instead of `setup-windows.ps1` if you want to change the setting
    - Firefox: Settings, Privacy & Security, set DNS over HTTPS to Off.
 6. Run `ipconfig /flushdns`.
 
+## Use the web UI
+
+Open `http://<server address>:8080` in a browser on any machine in your network, for example `http://10.10.10.50:8080`.
+`start-server.sh` prints the address at the end.
+The browser asks for a user name and a password: any user name works, and the password is the one you passed with `--ui-password`.
+
+The page has three parts:
+
+- The top shows whether blocking is on now and when it switches next.
+- When sites are blocked shows the week, with the block windows drawn on each day and a red line at the current time.
+  Below the week, each window has day buttons and a start and end time.
+  Change them and select Save, or select Remove to delete the window.
+  Add a window with the form under the list.
+- Blocked sites lists the blocked domains.
+  Enter a domain such as `reddit.com` and select Block site.
+  Leave Also block its subdomains on to block `www.reddit.com` and every other subdomain too, which writes `*.reddit.com` to `config/focus.txt`.
+  Select the cross next to a domain to unblock it.
+
+Every change applies on the server at once, without a restart.
+The PC keeps earlier answers for a few minutes, so run `ipconfig /flushdns` on the PC to see a change there at once.
+
+The UI rewrites `config/schedule.toml` in a fixed format, so comments that you add to that file by hand disappear at the next change in the UI.
+In `config/focus.txt`, the UI keeps every line it does not change, comments included.
+
 ## Everyday use
 
 | Task | What to do |
 |---|---|
-| Change the schedule | Edit `config/schedule.toml`. The change takes effect within 1 minute without a restart. |
-| Change the blocked domains | Edit `config/focus.txt`, then run `docker compose restart blocky`. |
-| See whether blocking is on | Run `curl localhost:4000/api/blocking/status` on the server. `"disabledGroups":["focus"]` means the domains are reachable now. Any other answer means they are blocked. |
+| Change the schedule | Use the [web UI](#use-the-web-ui), or edit `config/schedule.toml`. The change takes effect within 1 minute without a restart. |
+| Change the blocked domains | Use the [web UI](#use-the-web-ui), or edit `config/focus.txt` and run `docker compose restart blocky`. |
+| See whether blocking is on | Open the [web UI](#use-the-web-ui), or run `curl localhost:4000/api/blocking/status` on the server. `"disabledGroups":["focus"]` means the domains are reachable now. Any other answer means they are blocked. |
 | See when blocking switched | Run `docker compose logs -f sync`. |
 | Block at once when a window starts | Run `ipconfig /flushdns` on the PC, because the PC keeps earlier answers in its cache until they expire. |
-| Pause blocking during a window | Remove or shorten the window in `config/schedule.toml`. Turning blocking off through Blocky's API lasts at most 1 minute, because `sync` switches it back on. |
+| Pause blocking during a window | Remove or shorten the window in the web UI or in `config/schedule.toml`. Turning blocking off through Blocky's API lasts at most 1 minute, because `sync` switches it back on. |
 
 ## Stop or remove windohblock
 
@@ -231,13 +264,23 @@ To stop windohblock for now and keep the boot service, run only `docker compose 
   Check these in order:
   - `nslookup` on the PC shows the server's address.
     If it does not, redo [Set up the Windows PC](#set-up-the-windows-pc).
-  - The domain line in `config/focus.txt` starts with `*.`, and you restarted Blocky after the edit.
+  - The domain line in `config/focus.txt` starts with `*.`, and you restarted Blocky after editing the file by hand.
   - The status command in [Everyday use](#everyday-use) reports blocking as on.
   - You ran `ipconfig /flushdns` on the PC and restarted the browser.
 - **The schedule does nothing.**
   Run `docker compose logs sync`.
   A line such as `Keeping the current blocking state: Window 0 is invalid` names the mistake in `config/schedule.toml`.
   Until you fix it, blocking stays in whatever state it was in.
+
+- **The web UI says it has no password yet.**
+  `.env` has no UI password.
+  Run `./start-server.sh --ui-password '<password>'` on the server.
+- **The web UI does not open.**
+  Run `docker compose ps` and `docker compose logs ui` on the server.
+  The UI listens on port 8080 of the server address, so check the server's firewall too.
+- **The web UI reports that Blocky does not answer.**
+  The UI saved the change, and it applies once Blocky runs again.
+  Run `docker compose logs blocky` on the server.
 
 ## Limits
 
@@ -247,6 +290,8 @@ To stop windohblock for now and keep the boot service, run only `docker compose 
 - Connections that are open when a window starts stay open until the browser closes them.
 - After a window ends, a domain can stay blocked for up to 2 minutes, because `sync` checks once a minute and the PC caches a blocked answer for 1 minute.
 - If the server is off, the PC cannot look up any name.
+- The web UI uses plain HTTP, so another device on the network can read the password on its way to the server.
+  Use a password that you use nowhere else.
 
 ## How it works
 
@@ -254,6 +299,7 @@ To stop windohblock for now and keep the boot service, run only `docker compose 
 |---|---|
 | `blocky` | Answers DNS on `LISTEN_IP:53` and passes lookups on to the router. Its API is available only on the server, at `127.0.0.1:4000`. |
 | `sync` | Reads `config/schedule.toml` every minute and switches Blocky's `focus` block list on or off to match. |
+| `ui` | Serves the web UI on `LISTEN_IP:8080`, rewrites `config/schedule.toml` and `config/focus.txt`, and tells Blocky through its API to apply each change at once. It runs as the owner of `config/`, so the files keep their owner. |
 
 Blocky has two block lists:
 
@@ -268,5 +314,9 @@ Run the unit tests and the linter from the repository root:
 
 ```sh
 (cd sync && python3 -B -m unittest)
-uvx ruff check sync
+(cd ui && PYTHONPATH=../sync uv run --no-project --with-requirements requirements.txt python -B -m unittest)
+uvx ruff check sync ui
+uvx ruff format --check sync ui
 ```
+
+The UI code in `ui/` uses Flask and waitress, pinned with their dependencies in `ui/requirements.txt`.
