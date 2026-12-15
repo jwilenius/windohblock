@@ -186,7 +186,7 @@ Use these steps instead of `setup-windows.ps1` if you want to change the setting
 
 ## Use the web UI
 
-Open `http://<server address>:8080` in a browser on any machine in your network, for example `http://10.10.10.50:8080`.
+Open `http://<server address>:8880` in a browser on any machine in your network, for example `http://10.10.10.50:8880`.
 `start-server.sh` prints the address at the end.
 The browser asks for a user name and a password: any user name works, and the password is the one you passed with `--ui-password`.
 
@@ -277,7 +277,7 @@ To stop windohblock for now and keep the boot service, run only `docker compose 
   Run `./start-server.sh --ui-password '<password>'` on the server.
 - **The web UI does not open.**
   Run `docker compose ps` and `docker compose logs ui` on the server.
-  The UI listens on port 8080 of the server address, so check the server's firewall too.
+  The UI listens on port 8880 of the server address, so check the server's firewall too.
 - **The web UI reports that Blocky does not answer.**
   The UI saved the change, and it applies once Blocky runs again.
   Run `docker compose logs blocky` on the server.
@@ -299,7 +299,7 @@ To stop windohblock for now and keep the boot service, run only `docker compose 
 |---|---|
 | `blocky` | Answers DNS on `LISTEN_IP:53` and passes lookups on to the router. Its API is available only on the server, at `127.0.0.1:4000`. |
 | `sync` | Reads `config/schedule.toml` every minute and switches Blocky's `focus` block list on or off to match. |
-| `ui` | Serves the web UI on `LISTEN_IP:8080`, rewrites `config/schedule.toml` and `config/focus.txt`, and tells Blocky through its API to apply each change at once. It runs as the owner of `config/`, so the files keep their owner. |
+| `ui` | Serves the web UI on `LISTEN_IP:8880`, rewrites `config/schedule.toml` and `config/focus.txt`, and tells Blocky through its API to apply each change at once. It runs as the owner of `config/`, so the files keep their owner. |
 
 Blocky has two block lists:
 

@@ -4,7 +4,7 @@
 #
 # Usage: ./start-server.sh [--ui-password PASSWORD] [LISTEN_IP]
 #
-# PASSWORD protects the web UI on port 8080, and the script saves it in .env.
+# PASSWORD protects the web UI on port 8880, and the script saves it in .env.
 # The first run needs it, and later runs reuse the password in .env.
 # LISTEN_IP is the LAN address that Blocky listens on, and the script saves it in .env.
 # Without it, the script reuses the address in .env, or detects the address of the default route when .env is missing.
@@ -19,7 +19,7 @@ readonly CHECK_NAME="github.com"
 readonly ANSWER_ATTEMPTS=15
 readonly SERVICE_NAME="windohblock.service"
 readonly SERVICE_PATH="/etc/systemd/system/$SERVICE_NAME"
-readonly UI_PORT=8080
+readonly UI_PORT=8880
 readonly USAGE="Usage: $0 [--ui-password PASSWORD] [LISTEN_IP]"
 
 cd "$(dirname "$0")"

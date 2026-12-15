@@ -47,9 +47,9 @@ services:
       - ./config:/config
       - /etc/localtime:/etc/localtime:ro
     ports:
-      - "${LISTEN_IP}:8080:8080"
+      - "${LISTEN_IP}:8880:8880"
     command:
       - waitress-serve
-      - --listen=*:8080
+      - --listen=*:8880
       - --call
       - windohblock_ui:create_app_from_env
