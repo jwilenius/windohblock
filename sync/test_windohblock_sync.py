@@ -190,6 +190,21 @@ class BlockyClientTest(unittest.TestCase):
             ],
         )
 
+    def test_reloads_denylists_with_posts(self) -> None:
+        urlopen = self.request_with_response(b"")
+        blocky = BlockyClient("http://blocky:4000/")
+
+        blocky.reload_denylists()
+
+        requests = [call.args[0] for call in urlopen.call_args_list]
+        self.assertEqual(
+            [(request.method, request.full_url) for request in requests],
+            [
+                ("POST", "http://blocky:4000/api/lists/refresh"),
+                ("POST", "http://blocky:4000/api/cache/flush"),
+            ],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

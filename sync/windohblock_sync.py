@@ -67,11 +67,21 @@ class BlockyClient:
         query = urllib.parse.urlencode({"groups": FOCUS_GROUP})
         self._get(f"/api/blocking/disable?{query}")
 
+    def reload_denylists(self) -> None:
+        """Make Blocky reread its denylist files and drop the answers it cached before."""
+        self._post("/api/lists/refresh")
+        self._post("/api/cache/flush")
+
     def _get(self, path: str) -> bytes:
         with urllib.request.urlopen(
             f"{self._base_url}{path}", timeout=HTTP_TIMEOUT_SECONDS
         ) as response:
             return response.read()
+
+    def _post(self, path: str) -> None:
+        request = urllib.request.Request(f"{self._base_url}{path}", method="POST")
+        with urllib.request.urlopen(request, timeout=HTTP_TIMEOUT_SECONDS):
+            pass
 
 
 def load_schedule(path: Path) -> tuple[BlockWindow, ...]:
