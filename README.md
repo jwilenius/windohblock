@@ -100,13 +100,15 @@ Run every command in this section on the server, from the repository root.
      You can also pass an address explicitly: `./start-server.sh 10.10.10.50`.
    - It checks that the address belongs to the server.
    - It saves the UI password as `WINDOHBLOCK_UI_PASSWORD` in `.env`, which only your user can read.
+   - It saves the web UI port as `WINDOHBLOCK_UI_PORT` in `.env`.
+     The port is 8880 unless you pass another one: `./start-server.sh --port 9000`.
    - It finds the router on the default route, prints it as `Router address:`, and sets it as the upstream in `config/blocky.yml`.
    - It installs and enables the systemd service `windohblock.service`, which runs `docker compose up -d` at boot, and asks for your sudo password if the service is missing or out of date.
      The service also starts a socket-activated Docker, so `docker.service` can stay disabled.
    - It builds the web UI image and starts the three containers with `docker compose up -d --build`.
    - It waits up to 30 seconds for Blocky to answer a lookup of `github.com`, then prints the web UI address and the command to run on the Windows PC.
 
-   When `.env` already exists, `start-server.sh` reuses the `LISTEN_IP` and the UI password saved there, so later runs need neither.
+   When `.env` already exists, `start-server.sh` reuses the `LISTEN_IP`, the UI password and the UI port saved there, so later runs need none of them.
    To change the password, run `start-server.sh --ui-password '<new password>'`.
    You can run `start-server.sh` again at any time.
    After the server gets a new address, run `start-server.sh` with the new address, and run `setup-windows.ps1` again on the PC.
@@ -187,6 +189,7 @@ Use these steps instead of `setup-windows.ps1` if you want to change the setting
 ## Use the web UI
 
 Open `http://<server address>:8880` in a browser on any machine in your network, for example `http://10.10.10.50:8880`.
+If you started the server with `--port`, use that port instead of 8880.
 `start-server.sh` prints the address at the end.
 The browser asks for a user name and a password: any user name works, and the password is the one you passed with `--ui-password`.
 
@@ -277,7 +280,7 @@ To stop windohblock for now and keep the boot service, run only `docker compose 
   Run `./start-server.sh --ui-password '<password>'` on the server.
 - **The web UI does not open.**
   Run `docker compose ps` and `docker compose logs ui` on the server.
-  The UI listens on port 8880 of the server address, so check the server's firewall too.
+  The UI listens on port 8880 of the server address, or on the port you passed with `--port`, so check the server's firewall too.
 - **The web UI reports that Blocky does not answer.**
   The UI saved the change, and it applies once Blocky runs again.
   Run `docker compose logs blocky` on the server.
@@ -299,7 +302,7 @@ To stop windohblock for now and keep the boot service, run only `docker compose 
 |---|---|
 | `blocky` | Answers DNS on `LISTEN_IP:53` and passes lookups on to the router. Its API is available only on the server, at `127.0.0.1:4000`. |
 | `sync` | Reads `config/schedule.toml` every minute and switches Blocky's `focus` block list on or off to match. |
-| `ui` | Serves the web UI on `LISTEN_IP:8880`, rewrites `config/schedule.toml` and `config/focus.txt`, and tells Blocky through its API to apply each change at once. It runs as the owner of `config/`, so the files keep their owner. |
+| `ui` | Serves the web UI on `LISTEN_IP:8880`, or on the port from `--port`, rewrites `config/schedule.toml` and `config/focus.txt`, and tells Blocky through its API to apply each change at once. It runs as the owner of `config/`, so the files keep their owner. |
 
 Blocky has two block lists:
 

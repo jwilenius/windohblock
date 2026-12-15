@@ -2,10 +2,11 @@
 # Starts windohblock on this server, installs windohblock.service so it starts at boot, and checks that Blocky answers
 # DNS lookups.
 #
-# Usage: ./start-server.sh [--ui-password PASSWORD] [LISTEN_IP]
+# Usage: ./start-server.sh [--ui-password PASSWORD] [--port PORT] [LISTEN_IP]
 #
-# PASSWORD protects the web UI on port 8880, and the script saves it in .env.
+# PASSWORD protects the web UI, and the script saves it in .env.
 # The first run needs it, and later runs reuse the password in .env.
+# PORT is the web UI's port, 8880 unless .env saved another one, and the script saves it in .env.
 # LISTEN_IP is the LAN address that Blocky listens on, and the script saves it in .env.
 # Without it, the script reuses the address in .env, or detects the address of the default route when .env is missing.
 # The script prints the address it chose, writes it to server-address.txt for the Windows setup, and finds the
@@ -19,8 +20,9 @@ readonly CHECK_NAME="github.com"
 readonly ANSWER_ATTEMPTS=15
 readonly SERVICE_NAME="windohblock.service"
 readonly SERVICE_PATH="/etc/systemd/system/$SERVICE_NAME"
-readonly UI_PORT=8880
-readonly USAGE="Usage: $0 [--ui-password PASSWORD] [LISTEN_IP]"
+readonly DEFAULT_UI_PORT=8880
+readonly MAX_PORT=65535
+readonly USAGE="Usage: $0 [--ui-password PASSWORD] [--port PORT] [LISTEN_IP]"
 
 cd "$(dirname "$0")"
 
@@ -32,10 +34,11 @@ detect_gateway() {
     ip -4 route get 1.1.1.1 2>/dev/null | awk '{ for (i = 1; i < NF; i++) if ($i == "via") { print $(i + 1); exit } }'
 }
 
-# Sets ARG_LISTEN_IP and ARG_UI_PASSWORD, which stay empty when the command line leaves them out.
+# Sets ARG_LISTEN_IP, ARG_UI_PASSWORD and ARG_UI_PORT, which stay empty when the command line leaves them out.
 parse_arguments() {
     ARG_LISTEN_IP=""
     ARG_UI_PASSWORD=""
+    ARG_UI_PORT=""
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --ui-password)
@@ -46,6 +49,16 @@ parse_arguments() {
             --ui-password=*)
                 ARG_UI_PASSWORD="${1#--ui-password=}"
                 [[ -n $ARG_UI_PASSWORD ]] || fail_usage "--ui-password needs a password."
+                shift
+                ;;
+            --port)
+                [[ $# -ge 2 && -n $2 ]] || fail_usage "--port needs a port number."
+                ARG_UI_PORT="$2"
+                shift 2
+                ;;
+            --port=*)
+                ARG_UI_PORT="${1#--port=}"
+                [[ -n $ARG_UI_PORT ]] || fail_usage "--port needs a port number."
                 shift
                 ;;
             -*)
@@ -99,6 +112,17 @@ resolve_ui_password() {
     fi
 }
 
+# Sets UI_PORT from the command line, or else from .env, or else to the default.
+resolve_ui_port() {
+    UI_PORT="${ARG_UI_PORT:-$(read_env_value WINDOHBLOCK_UI_PORT)}"
+    UI_PORT="${UI_PORT:-$DEFAULT_UI_PORT}"
+    # The base-10 prefix keeps a leading zero from making bash read the number as octal.
+    if [[ ! $UI_PORT =~ ^[0-9]{1,5}$ ]] || ((10#$UI_PORT < 1 || 10#$UI_PORT > MAX_PORT)); then
+        fail_usage "the UI port must be a number from 1 to $MAX_PORT, not '$UI_PORT'."
+    fi
+    UI_PORT="$((10#$UI_PORT))"
+}
+
 # Saves the settings that compose.yaml reads, readable by this user only because it holds the UI password.
 write_env_file() {
     local listen_ip="$1"
@@ -107,6 +131,7 @@ write_env_file() {
     {
         echo "LISTEN_IP=$listen_ip"
         echo "WINDOHBLOCK_UI_PASSWORD='$UI_PASSWORD'"
+        echo "WINDOHBLOCK_UI_PORT=$UI_PORT"
         # The UI runs as the owner of config/, so the files it rewrites keep their owner.
         echo "WINDOHBLOCK_UID=$(stat -c %u config)"
         echo "WINDOHBLOCK_GID=$(stat -c %g config)"
@@ -187,6 +212,7 @@ main() {
     parse_arguments "$@"
     resolve_listen_ip
     resolve_ui_password
+    resolve_ui_port
     local listen_ip="$LISTEN_IP"
     if ! is_own_address "$listen_ip"; then
         echo "error: '$listen_ip' is not an address of this machine. Run: $0 <LAN address>" >&2
