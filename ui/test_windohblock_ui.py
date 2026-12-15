@@ -99,6 +99,15 @@ class AccessTest(AppTestCase):
                 self.assertEqual(response.status_code, 401)
                 self.assertIn("Basic", response.headers["WWW-Authenticate"])
 
+    def test_serves_static_files_and_unknown_urls_without_password(self) -> None:
+        paths_and_statuses = {"/static/style.css": 200, "/apple-touch-icon.png": 404}
+        for path, expected_status in paths_and_statuses.items():
+            with self.subTest(path):
+                response = self.client.get(path)
+
+                self.assertEqual(response.status_code, expected_status)
+                response.close()
+
     def test_refuses_service_without_configured_password(self) -> None:
         client = self.make_client("")
 

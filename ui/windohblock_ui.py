@@ -68,6 +68,9 @@ SCHEDULE_ANCHOR = "#schedule"
 SITES_ANCHOR = "#sites"
 # `Sec-Fetch-Site` values for a form on the UI's own page, or a request the user typed.
 SAME_SITE_FETCHES = frozenset({"same-origin", "none"})
+# Static files, and unknown URLs that answer 404, hold nothing secret.
+# Browsers fetch icons, including guessed ones such as /apple-touch-icon.png, without the password and would ask for it again.
+PUBLIC_ENDPOINTS = frozenset({"static", None})
 
 
 class EditError(ValueError):
@@ -258,6 +261,8 @@ def create_app(editor: ConfigEditor, password: str) -> Flask:
 
     @app.before_request
     def guard_request() -> Response | None:
+        if request.endpoint in PUBLIC_ENDPOINTS:
+            return None
         if not password:
             return Response(NO_PASSWORD_MESSAGE, status=503, mimetype="text/plain")
         if not _has_password(password):
