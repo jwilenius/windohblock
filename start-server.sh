@@ -232,12 +232,15 @@ main() {
         exit 1
     fi
     echo "windohblock answers DNS lookups on $listen_ip."
-    echo "Edit the schedule and the blocked sites at http://$listen_ip:$UI_PORT with any user name and the UI password."
     echo "On the Windows PC, copy setup-windows.ps1, uninstall-windows.ps1 and $ADDRESS_FILE into one folder, then run in an administrator PowerShell:"
     echo "  powershell -ExecutionPolicy Bypass -File .\\setup-windows.ps1"
     echo "setup-windows.ps1 reads the server address $listen_ip from $ADDRESS_FILE."
     echo "To point the PC at another address, pass it explicitly:"
     echo "  powershell -ExecutionPolicy Bypass -File .\\setup-windows.ps1 -DnsServer <server address>"
+    # The UI address comes last, so that it stays in view below the build output.
+    echo
+    echo "Web UI: http://$listen_ip:$UI_PORT"
+    echo "Edit the schedule and the blocked sites there, with any user name and the UI password."
 }
 
 main "$@"

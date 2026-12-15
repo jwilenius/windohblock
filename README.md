@@ -106,7 +106,8 @@ Run every command in this section on the server, from the repository root.
    - It installs and enables the systemd service `windohblock.service`, which runs `docker compose up -d` at boot, and asks for your sudo password if the service is missing or out of date.
      The service also starts a socket-activated Docker, so `docker.service` can stay disabled.
    - It builds the web UI image and starts the three containers with `docker compose up -d --build`.
-   - It waits up to 30 seconds for Blocky to answer a lookup of `github.com`, then prints the web UI address and the command to run on the Windows PC.
+   - It waits up to 30 seconds for Blocky to answer a lookup of `github.com`, then prints the command to run on the Windows PC.
+     Last, it prints the web UI address after `Web UI:`.
 
    When `.env` already exists, `start-server.sh` reuses the `LISTEN_IP`, the UI password and the UI port saved there, so later runs need none of them.
    To change the password, run `start-server.sh --ui-password '<new password>'`.
@@ -190,7 +191,7 @@ Use these steps instead of `setup-windows.ps1` if you want to change the setting
 
 Open `http://<server address>:8880` in a browser on any machine in your network, for example `http://10.10.10.50:8880`.
 If you started the server with `--port`, use that port instead of 8880.
-`start-server.sh` prints the address at the end.
+`start-server.sh` prints the address on its last lines, after `Web UI:`.
 The browser asks for a user name and a password: any user name works, and the password is the one you passed with `--ui-password`.
 
 The page has three parts:
